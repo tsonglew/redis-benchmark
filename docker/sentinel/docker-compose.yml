@@ -1,0 +1,171 @@
+version: '3.8'
+
+services:
+  redis-master:
+    image: redis:7.2-alpine
+    container_name: redis-master
+    command: redis-server /usr/local/etc/redis/redis-master.conf
+    ports:
+      - "6379:6379"
+    volumes:
+      - ./redis-master.conf:/usr/local/etc/redis/redis-master.conf:ro
+      - redis-master-data:/data
+    networks:
+      - redis-sentinel-network
+    healthcheck:
+      test: [ "CMD", "redis-cli", "ping" ]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  redis-slave-1:
+    image: redis:7.2-alpine
+    container_name: redis-slave-1
+    command: redis-server /usr/local/etc/redis/redis-slave.conf
+    ports:
+      - "6380:6379"
+    volumes:
+      - ./redis-slave.conf:/usr/local/etc/redis/redis-slave.conf:ro
+      - redis-slave-1-data:/data
+    networks:
+      - redis-sentinel-network
+    depends_on:
+      redis-master:
+        condition: service_healthy
+    healthcheck:
+      test: [ "CMD", "redis-cli", "ping" ]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  redis-slave-2:
+    image: redis:7.2-alpine
+    container_name: redis-slave-2
+    command: redis-server /usr/local/etc/redis/redis-slave.conf
+    ports:
+      - "6381:6379"
+    volumes:
+      - ./redis-slave.conf:/usr/local/etc/redis/redis-slave.conf:ro
+      - redis-slave-2-data:/data
+    networks:
+      - redis-sentinel-network
+    depends_on:
+      redis-master:
+        condition: service_healthy
+    healthcheck:
+      test: [ "CMD", "redis-cli", "ping" ]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  sentinel-1:
+    image: redis:7.2-alpine
+    container_name: sentinel-1
+    command: redis-sentinel /usr/local/etc/redis/sentinel.conf
+    ports:
+      - "26379:26379"
+    volumes:
+      - ./sentinel.conf:/usr/local/etc/redis/sentinel.conf:ro
+    networks:
+      - redis-sentinel-network
+    depends_on:
+      redis-master:
+        condition: service_healthy
+
+  sentinel-2:
+    image: redis:7.2-alpine
+    container_name: sentinel-2
+    command: redis-sentinel /usr/local/etc/redis/sentinel.conf
+    ports:
+      - "26380:26379"
+    volumes:
+      - ./sentinel.conf:/usr/local/etc/redis/sentinel.conf:ro
+    networks:
+      - redis-sentinel-network
+    depends_on:
+      redis-master:
+        condition: service_healthy
+
+  sentinel-3:
+    image: redis:7.2-alpine
+    container_name: sentinel-3
+    command: redis-sentinel /usr/local/etc/redis/sentinel.conf
+    ports:
+      - "26381:26379"
+    volumes:
+      - ./sentinel.conf:/usr/local/etc/redis/sentinel.conf:ro
+    networks:
+      - redis-sentinel-network
+    depends_on:
+      redis-master:
+        condition: service_healthy
+
+  redis-exporter-master:
+    image: oliver006/redis_exporter:latest
+    container_name: redis-exporter-master
+    environment:
+      REDIS_ADDR: "redis://redis-master:6379"
+    ports:
+      - "9121:9121"
+    networks:
+      - redis-sentinel-network
+    depends_on:
+      redis-master:
+        condition: service_healthy
+
+  redis-exporter-slave-1:
+    image: oliver006/redis_exporter:latest
+    container_name: redis-exporter-slave-1
+    environment:
+      REDIS_ADDR: "redis://redis-slave-1:6379"
+    ports:
+      - "9122:9121"
+    networks:
+      - redis-sentinel-network
+    depends_on:
+      redis-slave-1:
+        condition: service_healthy
+
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: prometheus-sentinel
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--web.console.libraries=/etc/prometheus/console_libraries'
+      - '--web.console.templates=/etc/prometheus/consoles'
+      - '--storage.tsdb.retention.time=200h'
+      - '--web.enable-lifecycle'
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-sentinel-data:/prometheus
+    networks:
+      - redis-sentinel-network
+
+  grafana:
+    image: grafana/grafana:latest
+    container_name: grafana-sentinel
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+    ports:
+      - "3000:3000"
+    volumes:
+      - grafana-sentinel-data:/var/lib/grafana
+      - ./grafana/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - ./grafana/datasources:/etc/grafana/provisioning/datasources:ro
+    networks:
+      - redis-sentinel-network
+
+volumes:
+  redis-master-data:
+  redis-slave-1-data:
+  redis-slave-2-data:
+  prometheus-sentinel-data:
+  grafana-sentinel-data:
+
+
+networks:
+  redis-sentinel-network:
+    driver: bridge
